@@ -1,0 +1,25 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "probes", "tools/disk-guard"]
+default-members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+publish = false
+
+[workspace.lints.clippy]
+all = "deny"
+
+# One small build folder for the whole repository: no debug symbols for dependencies, no incremental files.
+[profile.dev]
+debug = "line-tables-only"
+incremental = false
+
+[profile.release]
+strip = true
+lto = true
+codegen-units = 1
+panic = "abort"
+opt-level = "s"

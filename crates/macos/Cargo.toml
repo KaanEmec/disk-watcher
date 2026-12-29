@@ -1,0 +1,15 @@
+[package]
+name = "watcher-macos"
+description = "Everything that asks macOS"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+watcher-detect = { path = "../detect" }
+watcher-report = { path = "../report" }
+libc = "0.2"

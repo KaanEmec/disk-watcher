@@ -1,0 +1,20 @@
+[package]
+name = "disk-watcher"
+description = "A small anomaly detector for disk activity"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "disk-watcher"
+path = "src/main.rs"
+
+[dependencies]
+watcher-detect = { path = "../detect" }
+watcher-report = { path = "../report" }
+watcher-macos = { path = "../macos" }
+libc = "0.2"

@@ -1,0 +1,11 @@
+[package]
+name = "probes"
+description = "Experiments of the roadmap jobs J1.x. Throwaway code, not part of the product"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+libc = "0.2"
+watcher-macos = { path = "../crates/macos" }
