@@ -2,6 +2,7 @@
 name = "disk-guard"
 version = "0.1.0"
 edition = "2024"
+license.workspace = true
 rust-version = "1.89"
 publish = false
 description = "Runs one disk test at a time, inside fixed limits, and leaves nothing behind"

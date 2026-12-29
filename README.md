@@ -72,3 +72,12 @@ The latest report is always `~/Library/Logs/disk-watcher/latest.txt`.
 - `crates/macos` asks macOS, `crates/app` joins the parts.
 - `./check.sh` runs all checks. Tests that write to a disk run only under `tools/disk-guard`; read its README first.
 - `./measure.sh` measures the processor time and memory of a check.
+
+## Licence
+
+Copyright (C) 2026 Kaan Emeç
+
+disk-watcher is free software under the [GNU General Public License, version 3](LICENSE). You may use, change and
+share it. If you pass on a version of it, changed or not, it must stay under the same licence, with its source code.
+
+It comes **without any warranty**, as far as the law allows: you use it at your own risk.
