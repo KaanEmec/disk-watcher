@@ -1,0 +1,26 @@
+[package]
+name = "probes-windows"
+description = "Experiments of the roadmap on Windows. Throwaway code, not part of the product"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+  "Wdk_Storage_FileSystem",
+  "Wdk_System_SystemInformation",
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_Storage_FileSystem",
+  "Win32_System_IO",
+  "Win32_System_Ioctl",
+  "Win32_System_Memory",
+  "Win32_System_ProcessStatus",
+  "Win32_System_Threading",
+  "Win32_System_WindowsProgramming",
+] }
+
+[lints]
+workspace = true

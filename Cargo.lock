@@ -35,6 +35,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "probes-windows"
+version = "0.1.0"
+dependencies = [
+ "windows-sys",
+]
+
+[[package]]
 name = "watcher-detect"
 version = "0.1.0"
 

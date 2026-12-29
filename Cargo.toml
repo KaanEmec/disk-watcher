@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "probes", "tools/disk-guard"]
+members = ["crates/*", "probes", "probes/windows", "tools/disk-guard"]
 default-members = ["crates/*"]
 
 [workspace.package]
