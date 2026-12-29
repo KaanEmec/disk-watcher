@@ -100,14 +100,21 @@ impl Place {
     /// Everything that the run may make on the real disk is written down here
     /// before anything is made.
     pub fn make(dir: &Path, job: &str, real: &[PathBuf]) -> Result<Place, String> {
+        fs::create_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        Place::write_mark(dir, job, real).inspect_err(|_| {
+            // With half a mark, no later run would dare to remove the folder.
+            let _ = remove_one(&dir.join(MARK)).and_then(|()| remove_one(dir));
+        })
+    }
+
+    fn write_mark(dir: &Path, job: &str, real: &[PathBuf]) -> Result<Place, String> {
         let fail = |e: io::Error| format!("{}: {e}", dir.display());
-        fs::create_dir(dir).map_err(fail)?;
-        let path = dir.join(MARK);
-        let mut open = OpenOptions::new();
-        let mut mark = open
+        // Windows locks a file only for someone who may also read it.
+        let mut mark = OpenOptions::new()
+            .read(true)
             .append(true)
             .create_new(true)
-            .open(path)
+            .open(dir.join(MARK))
             .map_err(fail)?;
         mark.try_lock()
             .map_err(|e| format!("{}: {e}", dir.display()))?;

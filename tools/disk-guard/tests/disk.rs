@@ -165,6 +165,35 @@ fn a5_a_change_of_the_real_disk_ends_the_run() {
     }
 }
 
+/// Windows ends the test by itself when the guard is gone; the watchdog removes the files.
+#[cfg(windows)]
+#[test]
+#[ignore = "writes to a disk"]
+fn a6_a_killed_guard_is_cleaned_up_at_once() {
+    use std::time::{Duration, Instant};
+    let one = on_real_disk("one");
+    // The same file 19 times, with a pause after each: about two seconds.
+    let again = vec![one.as_str(); 19];
+    let mut running = guard(&["--real", &one], &[vec!["write"], again].concat())
+        .spawn()
+        .unwrap();
+    let wait_for = |what: &str, done: &dyn Fn() -> bool| {
+        let started = Instant::now();
+        while !done() {
+            assert!(started.elapsed() < Duration::from_secs(15), "{what}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    let file = PathBuf::from(&one);
+    wait_for("the test makes its file", &|| file.exists());
+    running.kill().unwrap();
+    running.wait().unwrap();
+    wait_for("everything is removed", &|| {
+        !file.exists() && !place().exists()
+    });
+    assert_clean();
+}
+
 #[cfg(target_os = "macos")]
 mod with_a_volume {
     use std::process::{Child, Stdio};
