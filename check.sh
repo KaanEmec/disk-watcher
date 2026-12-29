@@ -20,7 +20,8 @@ if [ -n "$outside" ]; then
     echo "not on the list of allowed dependencies: $outside" >&2
     exit 1
 fi
+# On a Mac, the code for Windows is checked too. It needs: rustup target add x86_64-pc-windows-msvc
 if rustup target list --installed 2>/dev/null | grep -q x86_64-pc-windows-msvc; then
-    cargo check --quiet --target x86_64-pc-windows-msvc -p watcher-detect -p watcher-report --tests
+    cargo clippy --quiet --workspace --exclude probes --all-targets --target x86_64-pc-windows-msvc -- -D warnings
 fi
 echo "all checks passed"

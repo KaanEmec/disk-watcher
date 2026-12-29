@@ -350,6 +350,8 @@ fn a_hard_case() {
 #[test]
 #[ignore = "disk test"]
 fn a_full_disk() {
+    // A full volume of this size still reports 6 to 16 MB free, and the default limit is 13 MB.
+    assert!(run(&["caps", "urgent-low-space", "10%"]).0);
     run(&["tick"]);
     let mut big = File::create(volume().join("big")).unwrap();
     for size in [1_000_000, 65_536, 4096] {

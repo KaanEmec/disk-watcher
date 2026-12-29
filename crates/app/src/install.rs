@@ -137,6 +137,7 @@ pub fn uninstall(p: &Places, keep_reports: bool, dry: bool) -> Done {
     if p.tell.is_some() {
         let _ = fs::remove_file(p.logs.join("told.txt"));
     }
+    #[cfg_attr(target_os = "macos", expect(unused_mut))]
     let mut left = store::remove(all, p);
     drop(locks);
     #[cfg(windows)]
