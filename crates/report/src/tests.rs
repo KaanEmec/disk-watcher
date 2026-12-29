@@ -29,6 +29,7 @@ fn writer(name: &str, parents: &[&str], bytes: u64, open: &[&str]) -> Writer {
         count: 1,
         bytes,
         open_files: open.iter().map(PathBuf::from).collect(),
+        mixed: false,
     }
 }
 

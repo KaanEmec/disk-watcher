@@ -6,13 +6,13 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use watcher_macos::volumes::{self, Volume};
-use watcher_macos::{clock, events};
-
-pub const LABEL: &str = "local.disk-watcher";
+use crate::starter;
+use crate::system::clock;
+use crate::system::volumes::{self, Volume};
 
 /// Developer options, only for tests:
-/// - `DISK_WATCHER_HOME`: use this folder in place of the home folder. launchd is left alone.
+/// - `DISK_WATCHER_HOME`: use this folder in place of the home folder. What starts the checks,
+///   launchd or Task Scheduler, is left alone.
 /// - `DISK_WATCHER_VOLUME`: watch only the volume with this path, of any size.
 /// - `DISK_WATCHER_TELL`: `file` writes messages to `told.txt` beside the log, `print` prints them.
 /// - `DISK_WATCHER_FASTER=60`: a second counts as a minute, but not for closer looks: they take
@@ -38,7 +38,8 @@ pub enum Kind {
 
 impl Places {
     pub fn find() -> Result<Self, String> {
-        let home = env::var_os("HOME").map(PathBuf::from);
+        let home = env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" });
+        let home = home.map(PathBuf::from);
         let home = home
             .filter(|h| h.is_absolute())
             .ok_or("the home folder is unknown")?;
@@ -47,8 +48,9 @@ impl Places {
             return Err("DISK_WATCHER_HOME must be a full path".into());
         }
         let number = |s: String| s.parse().ok().filter(|n| (1..=100_000).contains(n));
+        let testing = other.is_some();
         Ok(Self {
-            testing: other.is_some(),
+            testing,
             tell: env::var_os("DISK_WATCHER_TELL"),
             volume: env::var_os("DISK_WATCHER_VOLUME"),
             faster: env::var("DISK_WATCHER_FASTER")
@@ -60,12 +62,26 @@ impl Places {
     }
 
     pub fn below(home: PathBuf, root: &Path) -> Self {
-        let library = root.join("Library");
+        #[cfg(target_os = "macos")]
+        let (state, logs, job) = {
+            let library = root.join("Library");
+            (
+                library.join("Application Support/disk-watcher"),
+                library.join("Logs/disk-watcher"),
+                library.join(format!("LaunchAgents/{}.plist", starter::NAME)),
+            )
+        };
+        #[cfg(windows)]
+        let (state, logs, job) = {
+            let state = root.join(r"AppData\Local\disk-watcher");
+            let job = state.join("task.xml");
+            (state.clone(), state.join("reports"), job)
+        };
         Self {
             home,
-            state: library.join("Application Support/disk-watcher"),
-            logs: library.join("Logs/disk-watcher"),
-            job: library.join(format!("LaunchAgents/{LABEL}.plist")),
+            state,
+            logs,
+            job,
             testing: false,
             tell: None,
             volume: None,
@@ -73,8 +89,14 @@ impl Places {
         }
     }
 
+    /// The program for people.
     pub fn program(&self) -> PathBuf {
-        self.state.join("disk-watcher")
+        self.state.join(starter::PROGRAMS[0])
+    }
+    /// The one for the checks. On a Mac it is the same.
+    pub fn checker(&self) -> PathBuf {
+        self.state
+            .join(starter::PROGRAMS[starter::PROGRAMS.len() - 1])
     }
     /// Two files that are written in turn.
     pub fn memory(&self, number: u64) -> PathBuf {
@@ -112,14 +134,15 @@ impl Places {
         self.logs.join("latest.txt")
     }
     pub fn reports(&self) -> PathBuf {
-        self.logs.join("reports")
+        self.logs
+            .join(if cfg!(windows) { "earlier" } else { "reports" })
     }
 
     /// Everything this program ever creates, folders before what is in them. Install, uninstall
     /// and the tests use this list: what is not in it must not be created.
     pub fn created(&self) -> Vec<(PathBuf, Kind, &'static str)> {
         use Kind::{File, Folder, Reports};
-        vec![
+        let mut all = vec![
             (self.state.clone(), Folder, "folder"),
             (self.program(), File, "this program"),
             (self.memory(0), File, "history"),
@@ -147,9 +170,14 @@ impl Places {
             (
                 self.job.clone(),
                 File,
-                "tells macOS to start a check every minute",
+                "tells the system to start a check every minute",
             ),
-        ]
+        ];
+        if self.checker() != self.program() {
+            let about = "the same program, for checks without a window";
+            all.insert(2, (self.checker(), File, about));
+        }
+        all
     }
 
     pub fn volumes(&self) -> io::Result<Vec<Volume>> {
@@ -166,7 +194,7 @@ impl Places {
             clock: clock::with_sleep() * self.faster,
             awake: clock::awake(),
             boot: clock::boot(),
-            changes: events::position(),
+            changes: changes(),
             offset: clock::offset(time) / 60,
         }
     }
@@ -175,6 +203,18 @@ impl Places {
     pub fn wait(&self, time: Duration) {
         std::thread::sleep(time / self.faster as u32);
     }
+}
+
+/// The position in the change history of the main disk.
+#[cfg(target_os = "macos")]
+fn changes() -> u64 {
+    crate::system::events::position()
+}
+
+#[cfg(windows)]
+fn changes() -> u64 {
+    let end = volumes::system_root().and_then(|root| crate::system::journal::position(&root));
+    end.map_or(0, |end| end.next)
 }
 
 pub fn store_old(log: &Path) -> PathBuf {
@@ -189,7 +229,7 @@ pub struct Now {
     pub clock: u64,
     pub awake: u64,
     pub boot: u64,
-    /// Position in the change history of the Mac.
+    /// Position in the change history of the system.
     pub changes: u64,
     /// Minutes that local time is ahead of UTC.
     pub offset: i32,

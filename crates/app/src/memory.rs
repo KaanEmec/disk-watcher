@@ -8,6 +8,8 @@ use watcher_detect::State;
 
 use crate::places::{Now, Places};
 use crate::store;
+#[cfg(windows)]
+use crate::system::{journal, volumes::Volume};
 
 const HEADER: &str = "disk-watcher memory";
 const ABOUT: &str =
@@ -32,9 +34,25 @@ pub struct Memory {
     pub untold: Option<String>,
     /// When a damaged history was replaced, and what was wrong.
     pub damaged: Option<(u64, String)>,
-    /// When the change history of the Mac began anew, so that older positions mean nothing.
+    /// When the change history of the system began anew, so that older positions mean nothing.
     pub changes_restarted: Option<u64>,
+    /// Where counting new files has come to on each volume. Only on Windows.
+    pub counted: Vec<Counted>,
 }
+
+/// Windows has no number of files, so they are counted: created minus deleted since the first check.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Counted {
+    pub volume: String,
+    /// The change journal, and the position up to which it was counted.
+    pub journal: u64,
+    pub next: u64,
+    pub files: u64,
+}
+
+/// Counting begins here, so that deleting old files does not end below zero.
+#[cfg(windows)]
+const FIRST_COUNT: u64 = 1_000_000_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Check {
@@ -139,6 +157,16 @@ impl Memory {
                     memory.damaged = Some((*time, why.into()));
                 }
                 ("changes-restarted", [time]) => memory.changes_restarted = Some(*time),
+                ("counted", [journal, next, files]) => {
+                    // The name comes last: it is not a number.
+                    let volume = rest.rsplit(' ').next().unwrap_or("").to_string();
+                    memory.counted.push(Counted {
+                        volume,
+                        journal: *journal,
+                        next: *next,
+                        files: *files,
+                    });
+                }
                 _ => {}
             }
         }
@@ -175,7 +203,46 @@ impl Memory {
         if let Some(time) = self.changes_restarted {
             let _ = writeln!(out, "changes-restarted {time}");
         }
+        for c in &self.counted {
+            let _ = writeln!(
+                out,
+                "counted {} {} {} {}",
+                c.journal, c.next, c.files, c.volume
+            );
+        }
         out + &self.state.render()
+    }
+
+    /// Gives the volume its number of files: what came since the last check, less what went.
+    #[cfg(windows)]
+    pub fn count_files(&mut self, volume: &mut Volume, now: &Now) {
+        let last = self.counted.iter().position(|c| c.volume == volume.id);
+        let from = last.map(|i| journal::Position {
+            journal: self.counted[i].journal,
+            next: self.counted[i].next,
+        });
+        let found = match from {
+            Some(from) => journal::added_since(&volume.root, from),
+            None => journal::position(&volume.root).map(|end| (end, Some(0))),
+        };
+        // A drive without a journal: its files are not counted.
+        let Ok((end, added)) = found else { return };
+        if added.is_none() {
+            self.changes_restarted = Some(now.time);
+        }
+        let i = last.unwrap_or_else(|| {
+            self.counted.push(Counted {
+                volume: volume.id.clone(),
+                journal: 0,
+                next: 0,
+                files: FIRST_COUNT,
+            });
+            self.counted.len() - 1
+        });
+        let c = &mut self.counted[i];
+        (c.journal, c.next) = (end.journal, end.next);
+        c.files = c.files.saturating_add_signed(added.unwrap_or(0));
+        volume.files = Some(c.files);
     }
 
     /// Writes the file that was not written last.
@@ -261,6 +328,12 @@ pub mod tests {
             untold: Some("osascript failed".into()),
             damaged: Some((3, "The history was damaged.".into())),
             changes_restarted: Some(77),
+            counted: vec![Counted {
+                volume: "data".into(),
+                journal: 133_000_000_000_000_000,
+                next: 99_000_000_000,
+                files: 1_000_000_123,
+            }],
         }
     }
 
@@ -315,6 +388,35 @@ pub mod tests {
         let p = Places::find().unwrap();
         let mut memory = memory(1000);
         memory.waiting = None;
+        memory.save(&p).unwrap();
+    }
+
+    /// A history in which `GB` more were free until eleven minutes ago, so that the next check tells
+    /// of a loss that never happened. For trying the messages without filling a disk.
+    #[test]
+    #[ignore = "writes 64 KB to DISK_WATCHER_HOME"]
+    fn write_a_history_with_a_loss() {
+        assert!(std::env::var_os("DISK_WATCHER_HOME").is_some());
+        let gb: u64 = std::env::var("GB").unwrap().parse().unwrap();
+        let p = Places::find().unwrap();
+        crate::store::prepare(&p).unwrap();
+        let (now, volume) = (p.now(), p.volumes().unwrap().remove(0));
+        let mut memory = Memory::load(&p, &now);
+        memory.state = State::default();
+        for minutes in [12 * 60, 11, 9, 7, 5, 3, 2] {
+            let ago = minutes * 60;
+            let before = if minutes > 30 { gb * 1_000_000_000 } else { 0 };
+            let reading = Reading {
+                time: now.time - ago,
+                clock: now.clock.saturating_sub(ago),
+                boot: now.boot,
+                free: volume.free + before,
+                total: volume.total + before,
+                files: None,
+                changes: None,
+            };
+            memory.state.check(&volume.id, &reading, &Caps::default());
+        }
         memory.save(&p).unwrap();
     }
 }

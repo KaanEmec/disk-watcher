@@ -10,6 +10,9 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[lib]
+name = "disk_watcher"
+
 [[bin]]
 name = "disk-watcher"
 path = "src/main.rs"
@@ -17,5 +20,10 @@ path = "src/main.rs"
 [dependencies]
 watcher-detect = { path = "../detect" }
 watcher-report = { path = "../report" }
+
+[target.'cfg(target_os = "macos")'.dependencies]
 watcher-macos = { path = "../macos" }
 libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+watcher-windows = { path = "../windows" }

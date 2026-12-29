@@ -128,7 +128,11 @@ pub struct Writer {
     pub bytes: u64,
     /// Files it has open for writing, if the system tells.
     pub open_files: Vec<PathBuf>,
+    /// The bytes may have gone to pipes as well, so alone they say little.
+    pub mixed: bool,
 }
 
 #[cfg(all(test, unix))]
 mod tests;
+#[cfg(all(test, windows))]
+mod windows_tests;

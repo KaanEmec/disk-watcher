@@ -10,7 +10,7 @@ publish.workspace = true
 [lints]
 workspace = true
 
-[dependencies]
+[target.'cfg(target_os = "macos")'.dependencies]
 watcher-detect = { path = "../detect" }
 watcher-report = { path = "../report" }
 libc = "0.2"

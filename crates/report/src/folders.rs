@@ -132,8 +132,15 @@ fn narrow(
             return (at, Some((*n, stem.to_string())));
         }
         // Naming the home folder or one above it helps nobody.
-        let broad =
-            at.components().count() < 3 || home.starts_with(&at) || at == home.join("Library");
+        let broad = if cfg!(windows) {
+            // The drive counts as two parts.
+            at.components().count() < 4
+                || home.starts_with(&at)
+                || at.parent() == Some(&home.join("AppData"))
+                || at == home.join("AppData")
+        } else {
+            at.components().count() < 3 || home.starts_with(&at) || at == home.join("Library")
+        };
         if broad && most >= here / 5 {
             at.push(name);
             continue;

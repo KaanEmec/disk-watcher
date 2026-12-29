@@ -8,6 +8,7 @@
 //! Each starts at most 10 programs, `killed_and_damaged_histories` 60 short ones in turn. The first group writes under 10 MB. In the second,
 //! `disk-guard-try` makes the growth: up to 9,900 files or one filling of the volume. Nothing
 //! reaches launchd or the screen.
+#![cfg(target_os = "macos")]
 
 use std::fs::{self, File};
 use std::io::Write;

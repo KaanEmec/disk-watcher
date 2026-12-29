@@ -35,6 +35,12 @@ Test other explanations and do not assume a suspect is guilty. Useful places to 
 - scripts and tests that write to those folders
 ";
 
+/// Where these places are on Windows.
+const WINDOWS: &str = "\
+On Windows: scheduled jobs are in Task Scheduler (schtasks /query), temporary files in %TEMP%, caches
+below %LOCALAPPDATA%, and coding agents keep their logs in folders such as ~\\.claude and ~\\.codex.
+";
+
 const ANSWER: &str = "
 Answer with: the cause, your evidence, your confidence, what does not fit, and a proposed fix.
 It is a proposal only: change nothing until I approve it.
@@ -51,7 +57,8 @@ pub fn prompt(incident: &Incident) -> String {
         _ => (ASK, ANSWER),
     };
     let mut text = [ask, BEFORE].concat();
-    let mut room = MAX - text.len() - AFTER.len() - answer.len() - 40;
+    let after = [AFTER, if cfg!(windows) { WINDOWS } else { "" }].concat();
+    let mut room = MAX - text.len() - after.len() - answer.len() - 40;
     // Whole lines only, so a name is never left open.
     for line in data(incident) {
         let length = line.chars().count() + 1;
@@ -63,7 +70,7 @@ pub fn prompt(incident: &Incident) -> String {
         text.push_str(&line);
         text.push('\n');
     }
-    text + AFTER + answer
+    text + &after + answer
 }
 
 /// What is known, one fact a line. What is unknown is left out.

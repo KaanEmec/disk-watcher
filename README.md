@@ -1,7 +1,9 @@
 # disk-watcher
 
-A small program for the Mac that warns you early when something fills your disk: far too much space, or far
+A small program for Mac and Windows that warns you early when something fills your disk: far too much space, or far
 too many files. It names the folder and the likely program, and otherwise stays quiet.
+
+**Windows** is newer and less tested: it has run on one PC, and not yet with a disk that really fills up.
 
 It is not only for a full disk. It notices that much more is being used up than is normal, while there is
 still time to do something. Ordinary downloads, builds and updates stay below its limits.
@@ -49,7 +51,8 @@ If your normal work passes a limit, change it. The Warning says how.
 | `disk-watcher test-message` | show a message, to see that they arrive |
 | `disk-watcher uninstall` | remove everything it created; `--keep-reports` keeps the reports |
 
-The latest report is always `~/Library/Logs/disk-watcher/latest.txt`.
+The latest report is always `~/Library/Logs/disk-watcher/latest.txt`, on Windows
+`%LOCALAPPDATA%\disk-watcher\reports\latest.txt`.
 
 ## What it cannot do
 
@@ -57,9 +60,11 @@ The latest report is always `~/Library/Logs/disk-watcher/latest.txt`.
   earlier ones were missed.
 - A program that writes 1 GB per second fills 100 GB in less than two minutes. The message may then come too late.
 - It cannot reach you when you are not at the computer, and it does not stop the program.
-- It does not look into places that macOS protects, such as Documents, Downloads or Photos, and it cannot see
-  how much the programs of the system or of other users write. The report says what is missing.
-- It watches the disk of the Mac itself, not external or backup disks.
+- On a Mac it does not look into places that macOS protects, such as Documents, Downloads or Photos, and it
+  cannot see how much the programs of the system or of other users write. The report says what is missing.
+- On Windows it finds folders only on NTFS drives, and does not know the number of files on the disk, only how
+  many came and went. After about 280,000 new files the older changes are lost, and the report says so.
+- It watches the disk of the computer itself, not external or backup disks.
 - It names the *likely* program. That is a lead, not a proof.
 
 ## Remove
@@ -69,9 +74,11 @@ The latest report is always `~/Library/Logs/disk-watcher/latest.txt`.
 ## For developers
 
 - `crates/detect` decides when something is wrong, `crates/report` puts it into words. Neither calls the system.
-- `crates/macos` asks macOS, `crates/app` joins the parts.
+- `crates/macos` asks macOS, `crates/windows` asks Windows, `crates/app` joins the parts.
 - `./check.sh` runs all checks. Tests that write to a disk run only under `tools/disk-guard`; read its README first.
-- `./measure.sh` measures the processor time and memory of a check.
+- `./measure.sh`, on Windows `measure.ps1`, measures the processor time and memory of a check.
+- On Windows the build makes two programs, which belong side by side: `disk-watcher.exe` for you, and
+  `disk-watcher-check.exe`, the same one without a console window, for Task Scheduler.
 
 ## Licence
 

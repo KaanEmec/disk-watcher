@@ -18,6 +18,7 @@ dependencies = [
  "watcher-detect",
  "watcher-macos",
  "watcher-report",
+ "watcher-windows",
 ]
 
 [[package]]
@@ -57,6 +58,14 @@ dependencies = [
 [[package]]
 name = "watcher-report"
 version = "0.1.0"
+
+[[package]]
+name = "watcher-windows"
+version = "0.1.0"
+dependencies = [
+ "watcher-report",
+ "windows-sys",
+]
 
 [[package]]
 name = "windows-link"

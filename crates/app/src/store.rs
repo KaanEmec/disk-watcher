@@ -5,7 +5,6 @@
 
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, Read, Write};
-use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 
 use watcher_report::text::local_time;
@@ -62,7 +61,7 @@ pub fn write_at_start(path: &Path, bytes: &[u8]) -> io::Result<()> {
         .create(true)
         .truncate(false)
         .open(path)?
-        .write_all_at(bytes, 0)
+        .write_all(bytes)
 }
 
 /// Overwrites in place and blanks the rest: works on a full disk.
@@ -91,6 +90,19 @@ pub fn read(path: &Path, limit: usize) -> String {
         let _ = file.take(limit as u64).read_to_end(&mut bytes);
     }
     String::from_utf8_lossy(&bytes).into_owned()
+}
+
+/// The latest report, with the line ends that this program works with.
+pub fn read_report(p: &Places) -> String {
+    read(&p.latest(), REPORT).replace("\r\n", "\n")
+}
+
+/// Text for a file that people open with programs of the system.
+pub fn with_line_ends(text: &str) -> String {
+    match cfg!(windows) {
+        true => text.replace('\n', "\r\n"),
+        false => text.into(),
+    }
 }
 
 pub fn read_small(path: &Path) -> String {
@@ -164,6 +176,25 @@ pub fn too_many(mut names: Vec<String>) -> Vec<String> {
     others.split_off(room.min(others.len()))
 }
 
+/// Windows keeps a program that runs, and the window of a message needs a moment to end.
+fn remove_file(path: &Path) -> io::Result<()> {
+    let tries = if cfg!(windows) { 20 } else { 0 };
+    for _ in 0..tries {
+        match fs::remove_file(path) {
+            Err(e) if e.kind() == io::ErrorKind::PermissionDenied && !is_this_program(path) => {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            done => return done,
+        }
+    }
+    fs::remove_file(path)
+}
+
+pub fn is_this_program(path: &Path) -> bool {
+    let me = std::env::current_exe().and_then(fs::canonicalize).ok();
+    me.is_some() && me == fs::canonicalize(path).ok()
+}
+
 /// Removes what is in the list and nothing else. Returns what is still there.
 pub fn remove(list: Vec<(PathBuf, Kind, &str)>, p: &Places) -> Vec<PathBuf> {
     let mut left = Vec::new();
@@ -173,7 +204,7 @@ pub fn remove(list: Vec<(PathBuf, Kind, &str)>, p: &Places) -> Vec<PathBuf> {
                 let mut new = path.clone().into_os_string();
                 new.push(".new");
                 let _ = fs::remove_file(new);
-                fs::remove_file(&path)
+                remove_file(&path)
             }
             Kind::Folder => fs::remove_dir(&path),
             Kind::Reports => {

@@ -198,8 +198,13 @@ fn folders(out: &mut String, incident: &Incident) {
             if share < 90.0 {
                 say(
                     out,
-                    "The rest may be memory swapped to disk, system snapshots, or folders that \
-                     could not be read.",
+                    if cfg!(windows) {
+                        "The rest may be the page file, restore points of Windows, or folders that \
+                         could not be read."
+                    } else {
+                        "The rest may be memory swapped to disk, system snapshots, or folders that \
+                         could not be read."
+                    },
                 );
             }
         }
@@ -255,8 +260,14 @@ fn processes(out: &mut String, incident: &Incident) {
         } else {
             "no open file in the folders above was seen"
         };
+        // Where the counter means more than files, only an open file ties it to them.
+        let to = if s.mixed && s.open.is_none() {
+            " to files or pipes"
+        } else {
+            ""
+        };
         out.push_str(&format!(
-            "   Evidence: wrote {} in the seconds it was watched; {tie}\n",
+            "   Evidence: wrote {}{to} in the seconds it was watched; {tie}\n",
             size(s.bytes)
         ));
         let confidence = match s.confidence {

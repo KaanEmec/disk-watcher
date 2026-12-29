@@ -86,7 +86,8 @@ fn folder_name(place: &Place, incident: &Incident) -> Option<String> {
         return Some(quoted);
     }
     let last = Outside::name(path.file_name()?);
-    Some(format!(".../{}", last.bare(60)?))
+    let slash = std::path::MAIN_SEPARATOR;
+    Some(format!("...{slash}{}", last.bare(60)?))
 }
 
 fn disk_sentence(incident: &Incident, time: &str) -> String {

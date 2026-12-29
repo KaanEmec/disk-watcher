@@ -41,7 +41,11 @@ impl Outside {
     /// letters, digits and the signs of ordinary paths.
     pub fn bare(&self, max: usize) -> Option<&str> {
         let text = std::str::from_utf8(&self.bytes).ok()?;
-        let harmless = |c: char| c.is_alphanumeric() || "._-/~+*@".contains(c);
+        let harmless = |c: char| {
+            c.is_alphanumeric()
+                || "._-/~+*@".contains(c)
+                || (cfg!(windows) && matches!(c, '\\' | ':'))
+        };
         let fits = !text.is_empty() && text.chars().count() <= max;
         (fits && text.chars().all(|c| harmless(c) && !hidden(c))).then_some(text)
     }
@@ -59,7 +63,8 @@ fn hidden(c: char) -> bool {
 fn escape(c: char) -> String {
     match c {
         '"' => "\\\"".into(),
-        '\\' => "\\\\".into(),
+        // On Windows no name can hold one: it always stands between two folders.
+        '\\' if !cfg!(windows) => "\\\\".into(),
         '\n' => "\\n".into(),
         '\r' => "\\r".into(),
         '\t' => "\\t".into(),

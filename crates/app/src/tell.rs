@@ -1,20 +1,18 @@
 //! Shows a message on the screen. The only place that knows how.
 //!
-//! The message is a small window of macOS that stays until someone answers it. A process of its own
+//! The message is a small window of the system that stays until someone answers it. A process of its own
 //! holds it, so that a check can end: `disk-watcher message`, about 6 MB and no processor time.
 
 use std::io::{self, BufRead, BufReader, Write};
-use std::os::unix::process::CommandExt;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
-use watcher_macos::dialog::{self, Answer};
-use watcher_macos::processes;
-
 use crate::places::Places;
-use crate::{commands, store};
+use crate::system::dialog::{self, Answer};
+use crate::system::processes;
+use crate::{SYSTEM, commands, store};
 
 pub struct Message {
     pub title: String,
@@ -46,7 +44,7 @@ pub fn send(p: &Places, m: &Message) -> Result<(), String> {
     command.args(m.report.then_some("--report"));
     command.stdin(Stdio::null()).stderr(Stdio::null());
     command.stdout(Stdio::piped());
-    let mut child = outlive(&mut command).spawn().map_err(failed)?;
+    let mut child = start_apart(&mut command).map_err(failed)?;
     let Some(answer) = child.stdout.take() else {
         return Err("the window for the message gave no answer".into());
     };
@@ -60,14 +58,17 @@ pub fn send(p: &Places, m: &Message) -> Result<(), String> {
     match wait.recv_timeout(LONGEST) {
         Ok(line) if line.trim_end() == SHOWN => Ok(()),
         _ => {
-            // There may be a window already. It would stay without its process, and the next check
-            // would open another one, so the process first gets time to close it.
-            // SAFETY: only a signal to our own child, which has not been waited for yet.
-            unsafe { libc::kill(child.id() as i32, libc::SIGTERM) };
-            thread::sleep(Duration::from_secs(1));
+            // There may be a window already. On a Mac it would stay without its process, and the next
+            // check would open another one, so the process first gets time to close it.
+            #[cfg(target_os = "macos")]
+            {
+                // SAFETY: only a signal to our own child, which has not been waited for yet.
+                unsafe { libc::kill(child.id() as i32, libc::SIGTERM) };
+                thread::sleep(Duration::from_secs(1));
+            }
             let _ = child.kill();
             let _ = child.wait();
-            Err("macOS did not show the message".into())
+            Err(format!("{SYSTEM} did not show the message"))
         }
     }
 }
@@ -76,8 +77,11 @@ fn level(urgent: bool) -> &'static str {
     if urgent { "urgent" } else { "warning" }
 }
 
+/// Starts a process that stays when this one ends.
 /// Without a session of its own, launchd would end the process together with the check.
-pub fn outlive(command: &mut Command) -> &mut Command {
+#[cfg(target_os = "macos")]
+pub fn start_apart(command: &mut Command) -> io::Result<Child> {
+    use std::os::unix::process::CommandExt;
     // SAFETY: `setsid` may be called between fork and exec.
     unsafe {
         command.pre_exec(|| {
@@ -85,6 +89,12 @@ pub fn outlive(command: &mut Command) -> &mut Command {
             Ok(())
         })
     }
+    .spawn()
+}
+
+#[cfg(windows)]
+pub fn start_apart(command: &mut Command) -> io::Result<Child> {
+    processes::start_apart(command)
 }
 
 /// The process that holds the window. It takes the place of an older message of its level, and an
@@ -103,11 +113,14 @@ pub fn window(p: &Places, level: &str, title: &str, text: &str, report: bool) ->
     let _ = io::stdout().flush();
     match window.answer() {
         Answer::First => true,
-        Answer::Second => Command::new("/usr/bin/open")
-            .arg("-t")
-            .arg(p.latest())
-            .status()
-            .is_ok_and(|s| s.success()),
+        Answer::Second => {
+            let mut open = match cfg!(windows) {
+                true => Command::new("notepad.exe"),
+                false => Command::new("/usr/bin/open"),
+            };
+            open.args((!cfg!(windows)).then_some("-t")).arg(p.latest());
+            open.status().is_ok_and(|s| s.success())
+        }
         Answer::Third => commands::copy_prompt(p),
     }
 }
@@ -119,8 +132,13 @@ pub fn close(p: &Places, urgent: bool) {
         let pid = store::read_small(path).trim().parse().ok();
         // The number may belong to another program by now, or even to this process.
         if let Some(pid) = pid.filter(|pid| processes::is_another_of_this_program(*pid)) {
+            #[cfg(target_os = "macos")]
             // SAFETY: only a signal to an earlier process of this program.
-            unsafe { libc::kill(pid, libc::SIGTERM) };
+            unsafe {
+                libc::kill(pid, libc::SIGTERM)
+            };
+            #[cfg(windows)]
+            dialog::close(pid);
         }
     }
 }

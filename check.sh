@@ -15,7 +15,7 @@ for part in watcher-detect watcher-report; do
     fi
 done
 outside=$(cargo tree --quiet --package disk-watcher --edges normal --prefix none --target all |
-    awk '{print $1}' | sort -u | grep -vxE 'disk-watcher|watcher-(detect|report|macos)|libc|windows-.*' || true)
+    awk '{print $1}' | sort -u | grep -vxE 'disk-watcher|watcher-(detect|report|macos|windows)|libc|windows-.*' || true)
 if [ -n "$outside" ]; then
     echo "not on the list of allowed dependencies: $outside" >&2
     exit 1

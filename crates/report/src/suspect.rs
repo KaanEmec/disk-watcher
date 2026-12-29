@@ -20,6 +20,7 @@ const STARTERS: &[(&str, &str)] = &[
     ("grok", "Grok"),
     ("aider", "Aider"),
     ("opencode", "opencode"),
+    ("copilot", "GitHub Copilot"),
     // Terminals
     ("terminal", "Terminal"),
     ("iterm2", "iTerm"),
@@ -29,6 +30,7 @@ const STARTERS: &[(&str, &str)] = &[
     ("alacritty", "Alacritty"),
     ("wezterm-gui", "WezTerm"),
     ("windowsterminal", "Windows Terminal"),
+    ("tabby", "Tabby"),
     // Editors
     ("code", "Visual Studio Code"),
     ("code helper", "Visual Studio Code"),
@@ -38,6 +40,12 @@ const STARTERS: &[(&str, &str)] = &[
     ("xcode", "Xcode"),
     ("devenv", "Visual Studio"),
     ("idea", "IntelliJ IDEA"),
+    ("idea64", "IntelliJ IDEA"),
+    ("pycharm64", "PyCharm"),
+    ("webstorm64", "WebStorm"),
+    ("rider64", "Rider"),
+    ("windsurf", "Windsurf"),
+    ("notepad++", "Notepad++"),
     // Browsers
     ("google chrome", "Google Chrome"),
     ("chrome", "Google Chrome"),
@@ -46,6 +54,7 @@ const STARTERS: &[(&str, &str)] = &[
     ("msedge", "Microsoft Edge"),
     ("microsoft edge", "Microsoft Edge"),
     ("arc", "Arc"),
+    ("brave", "Brave"),
     // Game launchers
     ("steam", "Steam"),
     ("steam_osx", "Steam"),
@@ -81,6 +90,8 @@ pub struct Suspect {
     pub bytes: u64,
     /// A file it has open in one of the places: the only hard link between the two.
     pub open: Option<PathBuf>,
+    /// As in [`Writer`].
+    pub mixed: bool,
     pub confidence: Confidence,
 }
 
@@ -101,11 +112,12 @@ pub fn suspects(writers: &[Writer], places: &[Place], stopped: bool) -> Vec<Susp
                 .iter()
                 .find(|f| places.iter().any(|p| p.holds(f)))
                 .cloned();
+            let most = w.bytes >= MUCH && w.bytes > all / 2;
             let confidence = match open {
                 Some(_) if w.bytes > 0 && !stopped => Confidence::High,
                 // Most of all that was written, but nothing ties it to the folders.
-                None if w.bytes >= MUCH && w.bytes > all / 2 && !stopped => Confidence::Medium,
-                None if w.bytes < MUCH => return None,
+                None if most && !stopped && !w.mixed => Confidence::Medium,
+                None if w.bytes < MUCH || (w.mixed && !most) => return None,
                 _ => Confidence::Low,
             };
             Some(Suspect {
@@ -115,6 +127,7 @@ pub fn suspects(writers: &[Writer], places: &[Place], stopped: bool) -> Vec<Susp
                 count: w.count,
                 bytes: w.bytes,
                 open,
+                mixed: w.mixed,
                 confidence,
             })
         })

@@ -5,12 +5,12 @@ use std::path::Path;
 use std::time::Duration;
 
 use watcher_detect::{Caps, Finding, Kind, Level, Message, Reading, Reason, speak_unsaved};
-use watcher_macos::volumes::Volume;
 use watcher_report::text::{Outside, duration, files, full_in, size};
 
 use crate::closer::{Request, Why, finished};
 use crate::memory::{Check, Memory, Waiting};
 use crate::places::{Now, Places};
+use crate::system::volumes::Volume;
 use crate::{commands, store, tell};
 
 /// At least this many seconds between two closer looks.
@@ -63,7 +63,10 @@ pub fn run(p: &Places) -> Option<Vec<Seen>> {
     // The second round, 10 seconds later, is only for volumes that need a second look.
     for round in 0..2 {
         let mut again = false;
-        for volume in p.volumes().unwrap_or_default() {
+        #[cfg_attr(target_os = "macos", expect(unused_mut))]
+        for mut volume in p.volumes().unwrap_or_default() {
+            #[cfg(windows)]
+            memory.count_files(&mut volume, &now);
             let known = seen.iter().position(|s| s.volume.id == volume.id);
             let reading = reading(&volume, &now);
             let (more, look_again, open) =
@@ -90,6 +93,8 @@ pub fn run(p: &Places) -> Option<Vec<Seen>> {
     Some(seen)
 }
 
+/// A Mac always knows the number of files, Windows only where it could count them.
+#[cfg_attr(windows, allow(clippy::useless_conversion))]
 pub fn reading(v: &Volume, now: &Now) -> Reading {
     Reading {
         time: now.time,
@@ -97,7 +102,7 @@ pub fn reading(v: &Volume, now: &Now) -> Reading {
         boot: now.boot,
         free: v.free,
         total: v.total,
-        files: Some(v.files),
+        files: v.files.into(),
         changes: Some(now.changes),
     }
 }
@@ -312,6 +317,12 @@ pub fn title(finding: &Finding, volume: &Volume) -> String {
         _ => "Warning",
     };
     // Only disks that are not the main one need a name.
+    if cfg!(windows) {
+        return match volume.id.as_str() {
+            "data" => format!("disk-watcher: {level}"),
+            _ => format!("disk-watcher: {level}, drive {}", volume.root.display()),
+        };
+    }
     let name = volume.root.strip_prefix(Path::new("/Volumes")).ok();
     let name = name.map(Outside::name);
     match name.as_ref().and_then(|n| n.bare(40)) {
@@ -368,6 +379,7 @@ mod tests {
 
     const GB: u64 = 1_000_000_000;
 
+    #[cfg(target_os = "macos")]
     fn volume(free: u64) -> Volume {
         Volume {
             id: "data".into(),
@@ -376,6 +388,17 @@ mod tests {
             total: 1000 * GB,
             files: 1_000_000,
             device: 1,
+        }
+    }
+
+    #[cfg(windows)]
+    fn volume(free: u64) -> Volume {
+        Volume {
+            id: "data".into(),
+            root: r"C:\".into(),
+            free,
+            total: 1000 * GB,
+            files: Some(1_000_000),
         }
     }
 
@@ -459,11 +482,8 @@ mod tests {
         }
         now = later(&now, 60);
         let (told, looks, _) = check(&mut m, 450 * GB, &now, false);
-        assert_eq!(
-            (told, looks),
-            (vec![], 1),
-            "the closer look sends the Warning"
-        );
+        // The closer look sends the Warning.
+        assert_eq!((told.len(), looks), (0, 1));
 
         now = later(&now, 60);
         let (told, _, _) = check(&mut m, 9 * GB, &now, true);

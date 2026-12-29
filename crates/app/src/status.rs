@@ -5,7 +5,7 @@ use watcher_report::text::{count, duration, local_time, size};
 
 use crate::memory::Memory;
 use crate::places::{Now, Places};
-use crate::{commands, install, store, tick};
+use crate::{SYSTEM, commands, starter, store, tick};
 
 /// Two checks may fall out while the Mac is busy.
 const LATE: u64 = 3 * 60;
@@ -28,9 +28,9 @@ fn problems(h: &Health, m: &Memory, now: &Now) -> Vec<String> {
     if !h.installed {
         list.push("It is not installed, so nothing is checked. Run: disk-watcher install".into());
     } else if !h.running {
-        list.push(
-            "macOS does not start the checks: its job is missing. Run: disk-watcher install".into(),
-        );
+        list.push(format!(
+            "{SYSTEM} does not start the checks: its job is missing. Run: disk-watcher install"
+        ));
     }
     match h.since_check {
         Some(late) if late > LATE => {
@@ -46,10 +46,12 @@ fn problems(h: &Health, m: &Memory, now: &Now) -> Vec<String> {
         list.push(format!("{why} ({})", local_time(*time, now.offset)));
     }
     if m.changes_restarted.is_some_and(recent) {
-        list.push(
+        list.push(if cfg!(windows) {
+            "The change history of Windows has a gap, so some new files were not counted.".into()
+        } else {
             "The change history of macOS began anew, so a closer look may miss folders for a day."
-                .into(),
-        );
+                .into()
+        });
     }
     if m.looks_failed > 0 {
         list.push(format!(
@@ -68,7 +70,7 @@ pub fn run(p: &Places) -> bool {
     let (caps, bad_settings) = Caps::parse(&settings);
     let mut health = Health {
         installed: p.job.exists(),
-        running: install::running(p),
+        running: starter::running(p),
         since_check: memory.check.map(|c| match c.boot == now.boot {
             true => now.awake.saturating_sub(c.awake),
             false => now.awake,
@@ -91,13 +93,22 @@ pub fn run(p: &Places) -> bool {
     if volumes.is_empty() {
         health.settings.push("No disk to watch was found.".into());
     }
-    for v in volumes {
+    #[cfg_attr(target_os = "macos", expect(unused_mut))]
+    for mut v in volumes {
+        #[cfg(windows)]
+        memory.count_files(&mut v, &now);
+        #[cfg(target_os = "macos")]
+        let files = format!("{} files", count(v.files));
+        #[cfg(windows)]
+        let files = match v.files {
+            Some(_) => "new files are counted",
+            None => "new files cannot be counted here",
+        };
         println!(
-            "{}: {} free of {}, {} files",
+            "{}: {} free of {}, {files}",
             v.root.display(),
             size(v.free),
-            size(v.total),
-            count(v.files)
+            size(v.total)
         );
         if let (Some(space), Some(files)) = memory.state.usual(&v.id) {
             let (space, files) = (size(space), count(files));
@@ -176,7 +187,11 @@ mod tests {
             "2 hours ago",
             "did not show",
             "history was damaged",
-            "change history of macOS",
+            if cfg!(windows) {
+                "has a gap"
+            } else {
+                "change history of macOS"
+            },
             "3 times in a row",
         ] {
             assert!(text.contains(part), "{part}: {text}");

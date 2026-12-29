@@ -1,7 +1,5 @@
 //! The commands for people, except `status` and `install`. Each returns whether all is well.
 
-use std::io::Write;
-use std::process::{Command, Stdio};
 use std::thread::sleep;
 use std::time::Duration;
 
@@ -63,7 +61,7 @@ pub fn report(p: &Places, args: &[&str]) -> Done {
         println!("{}", p.latest().display());
         return Ok(true);
     }
-    let text = store::read(&p.latest(), store::REPORT);
+    let text = store::read_report(p);
     let text = text.trim_end();
     if text.is_empty() || text == store::NO_REPORT.trim_end() {
         return Err("there is no report yet. To make one: disk-watcher check --look".into());
@@ -84,7 +82,7 @@ pub fn report(p: &Places, args: &[&str]) -> Done {
 
 /// For the button of a message. Prints nothing: whoever started the message no longer listens.
 pub fn copy_prompt(p: &Places) -> bool {
-    prompt_of(&store::read(&p.latest(), store::REPORT)).is_some_and(|text| copy(text).is_ok())
+    prompt_of(&store::read_report(p)).is_some_and(|text| copy(text).is_ok())
 }
 
 fn prompt_of(report: &str) -> Option<&str> {
@@ -94,7 +92,16 @@ fn prompt_of(report: &str) -> Option<&str> {
         .map(|(_, prompt)| prompt.trim_end())
 }
 
+#[cfg(windows)]
 fn copy(text: &str) -> std::io::Result<()> {
+    crate::system::clipboard::copy(text)
+}
+
+#[cfg(target_os = "macos")]
+fn copy(text: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+
     let mut child = Command::new("/usr/bin/pbcopy")
         .env("LC_CTYPE", "UTF-8")
         .stdin(Stdio::piped())
@@ -107,7 +114,7 @@ fn copy(text: &str) -> std::io::Result<()> {
     written.unwrap_or(Ok(()))?;
     match status.success() {
         true => Ok(()),
-        false => Err(std::io::Error::other("pbcopy failed")),
+        false => Err(std::io::Error::other("the program for it failed")),
     }
 }
 

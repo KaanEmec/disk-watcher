@@ -32,11 +32,13 @@ pub const BUILD: u64 = 3 * GB;
 /// Jobs that may make [`FILES_MANY`] empty files in a run.
 const MANY_FILES: [&str; 7] = ["J1.8", "J1.12", "J3.2", "J3.6", "J7.3", "J9.2", "J9.5"];
 /// Jobs that may touch the real disk: files and bytes in all.
-const REAL_DISK: [(&str, u64, u64); 4] = [
+const REAL_DISK: [(&str, u64, u64); 5] = [
     ("J1.1", 51, 11 * MIB),
     ("J1.9", 100, 50 * MIB),
     ("J1.10", 10, 50 * MIB),
     ("J1.12", 10, MIB),
+    // The owner allowed 100 files and 50 MB for all its runs together. This is what is left.
+    ("J9.2", 16, 9_000_000),
 ];
 
 /// Jobs for which the owner raised [`JOB_BYTES`], each with its decision in `wiki/decisions.md`.

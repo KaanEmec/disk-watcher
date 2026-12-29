@@ -6,12 +6,14 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use watcher_detect::{Caps, Finding, Kind, Level, Reading};
-use watcher_macos::volumes::Volume;
 use watcher_report::{Facts, Incident, What, message, report, short_report};
 
 use crate::look::{Question, closer_look};
 use crate::memory::Memory;
 use crate::places::{Now, Places};
+use crate::system::volumes::Volume;
+#[cfg(windows)]
+use crate::system::{files, journal, processes::background};
 use crate::{store, tell, tick};
 
 /// The end, whatever the work is doing, and when the work itself should stop.
@@ -105,7 +107,7 @@ impl Request {
 
     /// Runs `disk-watcher look` as a process that outlives this one.
     pub fn start(&self) -> io::Result<()> {
-        tell::outlive(&mut self.command()?).spawn().map(drop)
+        tell::start_apart(&mut self.command()?).map(drop)
     }
 
     /// Runs it and waits for its end.
@@ -144,9 +146,9 @@ impl Request {
             free_now: Some(volume.free),
             files_before: self
                 .files
-                .filter(|_| added)
+                .filter(|_| added && files_on(volume).is_some())
                 .map(|n| n.saturating_sub(f.amount)),
-            files_now: self.files.map(|_| volume.files),
+            files_now: files_on(volume),
             usual: f.usual,
             minutes_left: f.minutes_left,
             volume: volume.root.clone(),
@@ -157,7 +159,44 @@ impl Request {
     }
 }
 
+/// The number of files on a disk. Windows only knows how many came and went.
+#[cfg(target_os = "macos")]
+fn files_on(volume: &Volume) -> Option<u64> {
+    Some(volume.files)
+}
+
+#[cfg(windows)]
+fn files_on(_: &Volume) -> Option<u64> {
+    None
+}
+
+/// How many files came between two readings of a disk, less those that went.
+#[cfg(target_os = "macos")]
+fn counting(before: &Volume) -> impl Fn(&Volume) -> i64 + use<> {
+    let first = before.files;
+    move |after| after.files as i64 - first as i64
+}
+
+#[cfg(windows)]
+fn counting(before: &Volume) -> impl Fn(&Volume) -> i64 + use<> {
+    let first = journal::position(&before.root).ok();
+    move |after| {
+        let added = first.and_then(|first| journal::added_since(&after.root, first).ok()?.1);
+        added.unwrap_or(0)
+    }
+}
+
+/// The home folder as it is written in the paths that the system gives.
+fn home(p: &Places) -> std::path::PathBuf {
+    #[cfg(windows)]
+    if let Ok(real) = files::real(&p.home) {
+        return real;
+    }
+    p.home.clone()
+}
+
 /// Lowest priority for processor and disk, or back to normal.
+#[cfg(target_os = "macos")]
 fn background(on: bool) {
     // SAFETY: only numbers, and it concerns this process alone.
     unsafe {
@@ -193,9 +232,11 @@ pub fn run(p: &Places, args: &[&str]) -> bool {
         return false;
     };
     let now = p.now();
+    let home = home(p);
+    let added = counting(&volume);
     let (mut measured, writers) = closer_look(&Question {
         volume: &volume,
-        home: &p.home,
+        home: &home,
         // Two clocks that count whole seconds can differ by one, and a flood may take no longer.
         since: request.finding.since.saturating_sub(2),
         since_changes: request.finding.since_changes,
@@ -210,9 +251,9 @@ pub fn run(p: &Places, args: &[&str]) -> bool {
     let after = find().unwrap_or_else(|| volume.clone());
     let mut facts = request.facts(&after, &now);
     // Less than this is only the computer being alive.
-    facts.stopped = after.free + 1_000_000 > volume.free && after.files < volume.files + 100;
+    facts.stopped = after.free + 1_000_000 > volume.free && added(&after) < 100;
     let stopped = facts.stopped;
-    let mut incident = Incident::new(facts, &measured, &writers, p.home.clone());
+    let mut incident = Incident::new(facts, &measured, &writers, home);
     if stopped {
         // Whoever writes now is most likely somebody else, unless it has a file open there.
         incident.suspects.retain(|s| s.open.is_some());
@@ -259,12 +300,17 @@ fn save_report(p: &Places, request: &Request, incident: &Incident) {
         What::Files => "files",
         _ => "space",
     };
+    let text = store::with_line_ends(&text);
     let name = store::report_name(request.id, what, request.why == Why::First);
     // Without room for a new file there is still the latest report, which already has its size.
     if std::fs::write(p.reports().join(&name), &text).is_err() {
         let _ = std::fs::remove_file(p.reports().join(&name));
     }
-    let _ = store::replace(&p.latest(), &text, &short_report(incident));
+    let _ = store::replace(
+        &p.latest(),
+        &text,
+        &store::with_line_ends(&short_report(incident)),
+    );
     for name in store::too_many(store::report_names(p)) {
         let _ = std::fs::remove_file(p.reports().join(name));
     }
@@ -340,6 +386,7 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     #[ignore = "disk test, only under disk-guard: at most 60 files, 2 MB written"]
     fn two_hundred_reports_stay_within_their_share() {
